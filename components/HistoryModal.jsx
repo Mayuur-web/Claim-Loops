@@ -35,7 +35,7 @@ export default function HistoryModal({
   const handleExportSingleRun = (run) => {
     const runDate = new Date(run.date).getTime();
     const gpx = generateGpx(run.path || [], runDate, run.duration || 0);
-    const filename = `claimr-${new Date(run.date).toISOString().slice(0, 10)}-${Math.round(
+    const filename = `claimloops-${new Date(run.date).toISOString().slice(0, 10)}-${Math.round(
       run.distance || 0
     )}m.gpx`;
     downloadGpxFile(gpx, filename);

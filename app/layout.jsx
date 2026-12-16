@@ -14,7 +14,7 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata = {
-  title: 'Claimr — Claim Your Ground',
+  title: 'ClaimLoops — Claim Your Ground',
   description: 'Mobile-first real-world territory turf-war game powered by walking and running.',
   manifest: '/manifest.json',
   icons: {
@@ -24,7 +24,7 @@ export const metadata = {
   appleWebApp: {
     capable: true,
     statusBarStyle: 'black-translucent',
-    title: 'Claimr',
+    title: 'ClaimLoops',
   },
 };
 

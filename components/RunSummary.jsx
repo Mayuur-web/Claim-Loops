@@ -63,7 +63,7 @@ export default function RunSummary({
 
   const handleExportGpx = () => {
     const gpx = generateGpx(summary.path || [], Date.now(), duration);
-    const filename = `claimr-run-${Math.round(distance)}m.gpx`;
+    const filename = `claimloops-run-${Math.round(distance)}m.gpx`;
     downloadGpxFile(gpx, filename);
     setIsExported(true);
     setTimeout(() => setIsExported(false), 2000);

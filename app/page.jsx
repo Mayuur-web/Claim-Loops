@@ -2,7 +2,7 @@
 
 import dynamic from 'next/dynamic';
 
-const ClaimrApp = dynamic(() => import('@/components/Claimr'), {
+const ClaimLoopsApp = dynamic(() => import('@/components/ClaimLoops'), {
   ssr: false,
   loading: () => (
     <div className="w-full h-[100dvh] bg-[#0B0F14] flex flex-col items-center justify-center gap-4 text-[#F2F5F8]">
@@ -22,7 +22,7 @@ const ClaimrApp = dynamic(() => import('@/components/Claimr'), {
         </div>
       </div>
       <div className="flex flex-col items-center gap-1">
-        <span className="text-lg font-bold tracking-tight">Claimr</span>
+        <span className="text-lg font-bold tracking-tight">ClaimLoops</span>
         <span className="text-xs text-[#8A97A6]">Initializing territory grid...</span>
       </div>
     </div>
@@ -32,7 +32,7 @@ const ClaimrApp = dynamic(() => import('@/components/Claimr'), {
 export default function Page() {
   return (
     <main className="w-full h-[100dvh] relative overflow-hidden bg-[#0B0F14]">
-      <ClaimrApp />
+      <ClaimLoopsApp />
     </main>
   );
 }

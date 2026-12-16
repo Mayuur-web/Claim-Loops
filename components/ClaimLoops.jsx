@@ -75,7 +75,7 @@ const RIVAL_PROFILES = [
   { id: 'mirage', name: 'Mirage', color: '#EC407A' },
 ];
 
-export default function Claimr() {
+export default function ClaimLoops() {
   // --- Game & Run States ---
   const [runState, setRunState] = useState('idle'); // 'idle' | 'running' | 'paused' | 'finished'
   const [duration, setDuration] = useState(0);
@@ -706,14 +706,14 @@ export default function Claimr() {
 
       {/* TOP FLOATING BAR */}
       <header className="fixed top-0 left-0 right-0 z-30 pt-[max(12px,env(safe-area-inset-top))] px-4 flex items-center justify-between pointer-events-none">
-        {/* Left: Claimr Wordmark & Status Chip */}
+        {/* Left: ClaimLoops Wordmark & Status Chip */}
         <div className="flex flex-col gap-1.5 pointer-events-auto">
           {/* Brand pill */}
           <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-full glass-panel bg-[rgba(14,20,28,0.78)] shadow-lg border border-[rgba(255,255,255,0.08)]">
             <div className="w-5 h-5 rounded-full bg-mine/20 flex items-center justify-center">
               <Zap className="w-3.5 h-3.5 text-mine fill-current" />
             </div>
-            <span className="text-sm font-bold tracking-tight text-text">Claimr</span>
+            <span className="text-sm font-bold tracking-tight text-text">ClaimLoops</span>
           </div>
 
           {/* Status chip & Active Buff Pill */}
@@ -903,7 +903,7 @@ export default function Claimr() {
               cellsMapRef.current.clear();
               seedRivals(playerPos[0], playerPos[1]);
               setRunHistory([]);
-              localStorage.removeItem('claimr_history_v1');
+              localStorage.removeItem('claimloops_history_v1');
               addToast({ type: 'claimed', message: 'Storage cleared' });
             }}
             className="w-full py-2 rounded-xl bg-red-500/10 hover:bg-red-500/20 text-xs text-red-400 font-medium transition-colors"
