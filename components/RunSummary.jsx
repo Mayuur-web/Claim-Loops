@@ -25,9 +25,7 @@ export default function RunSummary({
     const { chains, dots } = cellIdsToChains(claimedCellIds || []);
     if (chains.length === 0 && dots.length === 0) return null;
 
-    const points = [];
-    chains.forEach((chain) => chain.forEach((p) => points.push(p)));
-    dots.forEach((p) => points.push(p));
+    const points = [...chains.flat(), ...dots];
 
     const lats = points.map((p) => p[0]);
     const lngs = points.map((p) => p[1]);

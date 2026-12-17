@@ -89,7 +89,7 @@ function MapController({
   return null;
 }
 
-const outlineOptions = {
+const OUTLINE_OPTIONS = {
   color: LINE_DARK,
   weight: OUTLINE_WIDTH,
   opacity: 0.85,
@@ -98,14 +98,23 @@ const outlineOptions = {
   interactive: false,
 };
 
-const lineOptions = (color) => ({
-  color,
+const LINE_OPTIONS = {
   weight: LINE_WIDTH,
   opacity: 0.95,
   lineCap: 'round',
   lineJoin: 'round',
   interactive: false,
-});
+};
+
+// Route line with a slight dark outline so it reads on the map.
+function RouteLine({ positions, color }) {
+  return (
+    <>
+      <Polyline positions={positions} pathOptions={OUTLINE_OPTIONS} />
+      <Polyline positions={positions} pathOptions={{ ...LINE_OPTIONS, color }} />
+    </>
+  );
+}
 
 export default function MapLayers({
   initialCenter = [37.7749, -122.4194],
@@ -120,10 +129,7 @@ export default function MapLayers({
 
   // Claimed territory is drawn as connected route lines, grouped by current owner.
   // Cells still hold all area, stats, and leaderboard math in the background.
-  const routeGroups = useMemo(() => {
-    const cellsById = new Map(cells.map((cell) => [cell.id, cell]));
-    return buildRouteLines(cellsById);
-  }, [cells]);
+  const routeGroups = useMemo(() => buildRouteLines(cells), [cells]);
 
   return (
     <div className="relative w-full h-full select-none">
@@ -149,22 +155,18 @@ export default function MapLayers({
           onUserPan={onUserPan}
         />
 
-        {/* Live GPS path: thick line in player color with a dark outline */}
-        {path.length > 1 && (
-          <>
-            <Polyline positions={path} pathOptions={outlineOptions} />
-            <Polyline positions={path} pathOptions={lineOptions(PLAYER_COLOR)} />
-          </>
-        )}
+        {/* Live GPS path: thick line in player color */}
+        {path.length > 1 && <RouteLine positions={path} color={PLAYER_COLOR} />}
 
         {/* Claimed routes as connected lines, colored by each cell's current owner */}
         {routeGroups.map((group) => (
           <React.Fragment key={group.key}>
             {group.chains.map((chain, idx) => (
-              <React.Fragment key={`${group.key}-chain-${idx}`}>
-                <Polyline positions={chain} pathOptions={outlineOptions} />
-                <Polyline positions={chain} pathOptions={lineOptions(group.color)} />
-              </React.Fragment>
+              <RouteLine
+                key={`${group.key}-chain-${idx}`}
+                positions={chain}
+                color={group.color}
+              />
             ))}
             {group.dots.map((pos, idx) => (
               <CircleMarker
