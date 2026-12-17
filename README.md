@@ -1,24 +1,27 @@
 # ClaimLoops ⚡
 
+![ClaimLoops demo — route line growing on the map](docs/demo.gif)
+
 A mobile-first web app where you claim real-world territory by walking or running. Strava-style activity tracking meets a turf-war game.
 
-**Live demo:** [Live demo URL goes here](#) *(placeholder)*
+**Live demo:** [live link here](#) *(placeholder)*
 
 Rivals in the demo are bots; there is no live multiplayer.
 
 ## Screenshots
 
-| Map and territory | Run summary | Activity history |
+| Map and route line | Claimed route | Run summary |
 | --- | --- | --- |
-| Screenshot placeholder | Screenshot placeholder | Screenshot placeholder |
+| ![Live route line on the map](docs/screenshot-map.png) | ![Claimed route on the map](docs/screenshot-claim.png) | ![Run summary with route thumbnail](docs/screenshot-summary.png) |
 
 ## What it does
 
-ClaimLoops turns GPS walks and runs into a territory game. Your route claims map cells, rivals can take territory, and each completed run can be saved and exported as GPX.
+ClaimLoops turns GPS walks and runs into a territory game. Your route is drawn as one connected line on the map, and cells still count in the background for area, stats, and the leaderboard. Rivals can take territory, and each completed run can be saved and exported as GPX.
 
 ## Features
 
 - GPS tracking with a desktop walk simulator
+- Route lines for you and each rival, colored by current cell owner
 - Territory claims, rival bots, shields, and collectible power-ups
 - Run stats, activity history, leaderboard, audio, haptics, and voice coaching
 - GPX exports and shareable run cards
@@ -26,13 +29,14 @@ ClaimLoops turns GPS walks and runs into a territory game. Your route claims map
 
 ## How it works
 
-ClaimLoops maps your location to a grid. As you move during a run, the game records your route and claims cells. Rival bots hold nearby territory and can contest your cells. Runs and territory are stored in your browser.
+ClaimLoops maps your location to a grid. As you move during a run, the game records your route and claims cells. Cells are turned into connected line segments to draw your route. Rival bots hold nearby territory and can contest your cells. Runs and territory are stored in your browser.
 
 ## Tech stack
 
 - Next.js 14 with the App Router and React
 - Tailwind CSS and Framer Motion
 - React-Leaflet with OpenStreetMap tiles
+- Vercel Analytics
 - Browser geolocation, localStorage, Web Audio, vibration, and speech APIs
 
 ## Run locally
@@ -50,14 +54,18 @@ Open the Bug icon in the top-right corner, enable **Simulate walk**, then start 
 
 ## Deploy
 
-Build with `npm run build`, then run with `npm start` on a Node.js host that supports Next.js. For phone GPS over a local network, use HTTPS; browsers restrict geolocation on insecure origins.
+1. Push this repository to GitHub.
+2. Import the repository on Vercel.
+3. Deploy. No environment variables are needed.
+
+For phone GPS on a custom or local network host, use HTTPS. Browsers restrict geolocation on insecure origins.
 
 ## Limitations
 
 - Rivals are simulated bots, not other players.
 - Location tracking requires browser permission and works best outdoors.
 - Turf and run history are local to the current browser and device.
-- The live demo link and screenshots above are placeholders until a public demo is prepared.
+- The live demo link above is a placeholder until a public demo is deployed.
 
 ## License
 

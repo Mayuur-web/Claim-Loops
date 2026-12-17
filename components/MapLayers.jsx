@@ -1,17 +1,22 @@
 'use client';
 
-import React, { useEffect, useState, useMemo, useRef, useCallback } from 'react';
+import React, { useEffect, useMemo, useRef, useCallback } from 'react';
 import {
   MapContainer,
   TileLayer,
   Polyline,
-  Rectangle,
+  CircleMarker,
   Marker,
   useMap,
   useMapEvents,
 } from 'react-leaflet';
 import L from 'leaflet';
-import { cellIdToBounds, getVisibleGridLines } from '@/lib/grid';
+import { buildRouteLines } from '@/lib/grid';
+
+const LINE_DARK = '#0B0F14';
+const LINE_WIDTH = 6;
+const OUTLINE_WIDTH = LINE_WIDTH + 4;
+const PLAYER_COLOR = '#B6FF3B';
 
 // Custom player pulsing marker icon
 function createPlayerIcon() {
@@ -50,16 +55,9 @@ function MapController({
   playerPos,
   isFollowUser,
   onUserPan,
-  onBoundsChange,
 }) {
   const map = useMap();
   const isPannedByUserRef = useRef(false);
-
-  const updateBounds = useCallback(() => {
-    const bounds = map.getBounds();
-    const zoom = map.getZoom();
-    onBoundsChange(bounds, zoom);
-  }, [map, onBoundsChange]);
 
   useMapEvents({
     dragstart: () => {
@@ -72,12 +70,6 @@ function MapController({
         isPannedByUserRef.current = true;
         onUserPan();
       }
-    },
-    moveend: () => {
-      updateBounds();
-    },
-    zoomend: () => {
-      updateBounds();
     },
   });
 
@@ -94,13 +86,26 @@ function MapController({
     }
   }, [playerPos, isFollowUser, map]);
 
-  // Initial bounds calculation
-  useEffect(() => {
-    updateBounds();
-  }, [updateBounds]);
-
   return null;
 }
+
+const outlineOptions = {
+  color: LINE_DARK,
+  weight: OUTLINE_WIDTH,
+  opacity: 0.85,
+  lineCap: 'round',
+  lineJoin: 'round',
+  interactive: false,
+};
+
+const lineOptions = (color) => ({
+  color,
+  weight: LINE_WIDTH,
+  opacity: 0.95,
+  lineCap: 'round',
+  lineJoin: 'round',
+  interactive: false,
+});
 
 export default function MapLayers({
   initialCenter = [37.7749, -122.4194],
@@ -111,15 +116,14 @@ export default function MapLayers({
   isFollowUser = true,
   onUserPan,
 }) {
-  const [gridLines, setGridLines] = useState([]);
   const playerIcon = useMemo(() => createPlayerIcon(), []);
 
-  const handleBoundsChange = useCallback((bounds, zoom) => {
-    const lines = getVisibleGridLines(bounds, zoom, 8000);
-    setGridLines(lines);
-  }, []);
-
-  const now = Date.now();
+  // Claimed territory is drawn as connected route lines, grouped by current owner.
+  // Cells still hold all area, stats, and leaderboard math in the background.
+  const routeGroups = useMemo(() => {
+    const cellsById = new Map(cells.map((cell) => [cell.id, cell]));
+    return buildRouteLines(cellsById);
+  }, [cells]);
 
   return (
     <div className="relative w-full h-full select-none">
@@ -143,46 +147,41 @@ export default function MapLayers({
           playerPos={playerPos}
           isFollowUser={isFollowUser}
           onUserPan={onUserPan}
-          onBoundsChange={handleBoundsChange}
         />
 
-        {/* Global square grid rendered as ONE multi-polyline */}
-        {gridLines.length > 0 && (
-          <Polyline
-            positions={gridLines}
-            pathOptions={{
-              color: 'rgba(255, 255, 255, 0.10)',
-              weight: 1,
-              interactive: false,
-            }}
-          />
+        {/* Live GPS path: thick line in player color with a dark outline */}
+        {path.length > 1 && (
+          <>
+            <Polyline positions={path} pathOptions={outlineOptions} />
+            <Polyline positions={path} pathOptions={lineOptions(PLAYER_COLOR)} />
+          </>
         )}
 
-        {/* Claimed territory cells (Mine & Rivals) */}
-        {cells.map((cell) => {
-          const bounds = cellIdToBounds(cell.id);
-          const isMine = cell.owner === 'player';
-          const isShielded = cell.shieldedUntil && cell.shieldedUntil > now;
-
-          // Theme styling based on design system
-          const fillColor = isMine ? '#B6FF3B' : (cell.color || '#FF4D8D');
-          const strokeColor = isShielded ? '#FFB020' : fillColor;
-
-          return (
-            <Rectangle
-              key={cell.id}
-              bounds={bounds}
-              pathOptions={{
-                fillColor: fillColor,
-                fillOpacity: 0.3,
-                color: strokeColor,
-                weight: 1.5,
-                dashArray: isShielded ? '4, 4' : undefined,
-                interactive: false,
-              }}
-            />
-          );
-        })}
+        {/* Claimed routes as connected lines, colored by each cell's current owner */}
+        {routeGroups.map((group) => (
+          <React.Fragment key={group.key}>
+            {group.chains.map((chain, idx) => (
+              <React.Fragment key={`${group.key}-chain-${idx}`}>
+                <Polyline positions={chain} pathOptions={outlineOptions} />
+                <Polyline positions={chain} pathOptions={lineOptions(group.color)} />
+              </React.Fragment>
+            ))}
+            {group.dots.map((pos, idx) => (
+              <CircleMarker
+                key={`${group.key}-dot-${idx}`}
+                center={pos}
+                radius={4.5}
+                pathOptions={{
+                  color: LINE_DARK,
+                  weight: 2.5,
+                  fillColor: group.color,
+                  fillOpacity: 1,
+                  interactive: false,
+                }}
+              />
+            ))}
+          </React.Fragment>
+        ))}
 
         {/* Collectible map drops / power-ups */}
         {collectibles.map((item) => (
@@ -193,34 +192,6 @@ export default function MapLayers({
             zIndexOffset={500}
           />
         ))}
-
-        {/* Player run path: thick faint cyan under thin bright cyan */}
-        {path.length > 1 && (
-          <>
-            <Polyline
-              positions={path}
-              pathOptions={{
-                color: '#3DE1FF',
-                weight: 8,
-                opacity: 0.25,
-                lineCap: 'round',
-                lineJoin: 'round',
-                interactive: false,
-              }}
-            />
-            <Polyline
-              positions={path}
-              pathOptions={{
-                color: '#3DE1FF',
-                weight: 3,
-                opacity: 0.95,
-                lineCap: 'round',
-                lineJoin: 'round',
-                interactive: false,
-              }}
-            />
-          </>
-        )}
 
         {/* Player marker with pulse ring */}
         {playerPos && (

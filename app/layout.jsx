@@ -1,4 +1,5 @@
 import { Sora, JetBrains_Mono } from 'next/font/google';
+import { Analytics } from '@vercel/analytics/next';
 import './globals.css';
 
 const sora = Sora({
@@ -42,6 +43,7 @@ export default function RootLayout({ children }) {
     <html lang="en" className={`${sora.variable} ${jetbrainsMono.variable}`}>
       <body className="bg-bg text-text antialiased overflow-hidden select-none">
         {children}
+        <Analytics />
       </body>
     </html>
   );

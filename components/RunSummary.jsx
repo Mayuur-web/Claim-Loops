@@ -3,7 +3,7 @@
 import React, { useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Trophy, Zap, Swords, Flame, Check, RotateCcw, Download, Share2 } from 'lucide-react';
-import { formatTime, formatDistance, formatPace } from '@/lib/grid';
+import { formatTime, formatDistance, formatPace, cellIdsToChains } from '@/lib/grid';
 import { generateGpx, downloadGpxFile } from '@/lib/gpx';
 import { generateShareCard } from '@/lib/shareCard';
 
@@ -20,41 +20,41 @@ export default function RunSummary({
     claimedCellIds = [],
   } = summary || {};
 
-  // Compute bounding box and relative coordinates for mini SVG preview
-  const miniGrid = useMemo(() => {
-    if (!claimedCellIds || claimedCellIds.length === 0) return null;
+  // Turn claimed cells into connected route lines for the thumbnail.
+  const miniRoute = useMemo(() => {
+    const { chains, dots } = cellIdsToChains(claimedCellIds || []);
+    if (chains.length === 0 && dots.length === 0) return null;
 
-    const coords = claimedCellIds.map((id) => {
-      const [r, c] = id.split(':').map((v) => parseInt(v, 10));
-      return { r, c };
+    const points = [];
+    chains.forEach((chain) => chain.forEach((p) => points.push(p)));
+    dots.forEach((p) => points.push(p));
+
+    const lats = points.map((p) => p[0]);
+    const lngs = points.map((p) => p[1]);
+    const minLat = Math.min(...lats);
+    const maxLat = Math.max(...lats);
+    const minLng = Math.min(...lngs);
+    const maxLng = Math.max(...lngs);
+
+    const spanLat = Math.max(0.0001, maxLat - minLat);
+    const spanLng = Math.max(0.0001, maxLng - minLng);
+    const width = 240;
+    const height = 120;
+    const pad = 18;
+    const scale = Math.min((width - pad * 2) / spanLng, (height - pad * 2) / spanLat);
+    const xOffset = (width - spanLng * scale) / 2;
+    const yOffset = (height - spanLat * scale) / 2;
+
+    const project = ([lat, lng]) => ({
+      x: xOffset + (lng - minLng) * scale,
+      y: yOffset + (maxLat - lat) * scale,
     });
 
-    const rows = coords.map((pt) => pt.r);
-    const cols = coords.map((pt) => pt.c);
-
-    const minR = Math.min(...rows);
-    const maxR = Math.max(...rows);
-    const minC = Math.min(...cols);
-    const maxC = Math.max(...cols);
-
-    const dR = Math.max(1, maxR - minR + 1);
-    const dC = Math.max(1, maxC - minC + 1);
-
-    // Padding
-    const cellSize = Math.min(22, Math.floor(180 / Math.max(dR, dC)));
-    const width = (dC + 2) * cellSize;
-    const height = (dR + 2) * cellSize;
-
-    const cellsToRender = coords.map((pt) => ({
-      x: (pt.c - minC + 1) * cellSize,
-      y: (maxR - pt.r + 1) * cellSize, // Invert row for standard screen y-axis
-    }));
-
     return {
-      cells: cellsToRender,
-      width: Math.max(200, width),
-      height: Math.max(140, height),
-      cellSize,
+      width,
+      height,
+      chains: chains.map((chain) => chain.map(project)),
+      dots: dots.map(project),
     };
   }, [claimedCellIds]);
 
@@ -100,25 +100,45 @@ export default function RunSummary({
         {/* Mini territory preview */}
         <div className="w-full h-36 bg-[rgba(11,15,20,0.8)] border border-[rgba(255,255,255,0.06)] rounded-2xl flex items-center justify-center overflow-hidden relative">
           <div className="absolute inset-0 bg-[radial-gradient(#3DE1FF12_1px,transparent_1px)] [background-size:12px_12px]" />
-          {miniGrid ? (
+          {miniRoute ? (
             <svg
-              width={miniGrid.width}
-              height={miniGrid.height}
+              width={miniRoute.width}
+              height={miniRoute.height}
               className="relative z-10"
-              viewBox={`0 0 ${miniGrid.width} ${miniGrid.height}`}
+              viewBox={`0 0 ${miniRoute.width} ${miniRoute.height}`}
             >
-              {miniGrid.cells.map((c, i) => (
-                <rect
-                  key={i}
-                  x={c.x}
-                  y={c.y}
-                  width={miniGrid.cellSize - 2}
-                  height={miniGrid.cellSize - 2}
-                  rx="3"
+              {miniRoute.chains.map((chain, i) => {
+                const points = chain.map((p) => `${p.x},${p.y}`).join(' ');
+                return (
+                  <g key={i}>
+                    <polyline
+                      points={points}
+                      fill="none"
+                      stroke="#0B0F14"
+                      strokeWidth="8"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                    <polyline
+                      points={points}
+                      fill="none"
+                      stroke="var(--mine)"
+                      strokeWidth="4"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </g>
+                );
+              })}
+              {miniRoute.dots.map((d, i) => (
+                <circle
+                  key={`dot-${i}`}
+                  cx={d.x}
+                  cy={d.y}
+                  r="3.5"
                   fill="var(--mine)"
-                  fillOpacity="0.45"
-                  stroke="var(--mine)"
-                  strokeWidth="1.5"
+                  stroke="#0B0F14"
+                  strokeWidth="2"
                 />
               ))}
             </svg>
