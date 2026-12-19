@@ -6,15 +6,42 @@ import {
   TileLayer,
   Polyline,
   Marker,
+  Pane,
   useMap,
   useMapEvents,
 } from 'react-leaflet';
 import L from 'leaflet';
+import { haversineDistance } from '@/lib/grid';
 
 const LINE_DARK = '#0B0F14';
 const LINE_WIDTH = 6;
 const OUTLINE_WIDTH = LINE_WIDTH + 4;
 const PLAYER_COLOR = '#B6FF3B';
+const ROUTE_PANE = 'routePane';
+const ROUTE_PANE_Z = 450;
+const PATH_JUMP_METERS = 200;
+
+// Split the traced path at big gaps so a GPS jump is never drawn as a line.
+function splitPath(path) {
+  if (!Array.isArray(path) || path.length === 0) return [];
+  const segments = [];
+  let current = [path[0]];
+
+  for (let i = 1; i < path.length; i += 1) {
+    const prev = path[i - 1];
+    const next = path[i];
+    const step = haversineDistance(prev[0], prev[1], next[0], next[1]);
+    if (step > PATH_JUMP_METERS) {
+      segments.push(current);
+      current = [next];
+    } else {
+      current.push(next);
+    }
+  }
+
+  segments.push(current);
+  return segments.filter((segment) => segment.length > 1);
+}
 
 // Custom player pulsing marker icon
 function createPlayerIcon() {
@@ -94,6 +121,7 @@ const OUTLINE_OPTIONS = {
   lineCap: 'round',
   lineJoin: 'round',
   interactive: false,
+  pane: ROUTE_PANE,
 };
 
 const LINE_OPTIONS = {
@@ -102,6 +130,7 @@ const LINE_OPTIONS = {
   lineCap: 'round',
   lineJoin: 'round',
   interactive: false,
+  pane: ROUTE_PANE,
 };
 
 // Route line with a slight dark outline so it reads on the map.
@@ -123,6 +152,7 @@ export default function MapLayers({
   onUserPan,
 }) {
   const playerIcon = useMemo(() => createPlayerIcon(), []);
+  const pathSegments = useMemo(() => splitPath(path), [path]);
 
   return (
     <div className="relative w-full h-full select-none">
@@ -148,8 +178,17 @@ export default function MapLayers({
           onUserPan={onUserPan}
         />
 
-        {/* Only the traced GPS path is drawn as a line */}
-        {path.length > 1 && <RouteLine positions={path} color={PLAYER_COLOR} />}
+        {/* Only the traced GPS path is drawn as a line. It sits in its own
+            pane so nothing covers it, and stays after the run ends. */}
+        <Pane name={ROUTE_PANE} style={{ zIndex: ROUTE_PANE_Z }}>
+          {pathSegments.map((segment, index) => (
+            <RouteLine
+              key={`segment-${index}`}
+              positions={segment}
+              color={PLAYER_COLOR}
+            />
+          ))}
+        </Pane>
 
         {/* Collectible map drops / power-ups */}
         {collectibles.map((item) => (

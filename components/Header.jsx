@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { Zap } from 'lucide-react';
+import { Zap, Github } from 'lucide-react';
 
 export default function Header() {
   return (
@@ -15,6 +15,16 @@ export default function Header() {
           </span>
           <span className="text-base font-bold tracking-tight">ClaimLoops</span>
         </Link>
+
+        <a
+          href="https://github.com/Mayuur-web/Claim-Loops"
+          target="_blank"
+          rel="noreferrer"
+          className="inline-flex items-center gap-1.5 text-xs text-muted hover:text-text transition-colors"
+        >
+          <Github className="w-3.5 h-3.5" />
+          GitHub
+        </a>
       </div>
     </header>
   );

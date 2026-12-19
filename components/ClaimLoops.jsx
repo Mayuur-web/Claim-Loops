@@ -109,6 +109,9 @@ export default function ClaimLoops() {
 
   // --- Position tracking refs ---
   const lastPositionRef = useRef(null);
+  const lastPathPointRef = useRef(null);
+  const lastFixAtRef = useRef(0);
+  const [isGpsStale, setIsGpsStale] = useState(false);
   const justResumedRef = useRef(false);
   const hasCenteredOnRealGpsRef = useRef(false);
 
@@ -129,7 +132,17 @@ export default function ClaimLoops() {
   const [isHowToOpen, setIsHowToOpen] = useState(false);
 
   // --- Game mode state (one loop; mode changes timer, rivals, and score) ---
-  const [mode, setMode] = useState(() => loadLastMode());
+  // A link like /play?mode=sprint picks the mode before the first paint.
+  const [mode, setMode] = useState(() => {
+    if (typeof window !== 'undefined') {
+      const requested = new URLSearchParams(window.location.search).get('mode');
+      if (requested && MODE_CONFIG[requested]) {
+        saveLastMode(requested);
+        return requested;
+      }
+    }
+    return loadLastMode();
+  });
   const modeConfig = MODE_CONFIG[mode] || MODE_CONFIG.free;
   const [isModePickerOpen, setIsModePickerOpen] = useState(true);
   const [timeLeft, setTimeLeft] = useState(0);
@@ -256,10 +269,12 @@ export default function ClaimLoops() {
       setPlayerPos(newPos);
       setAccuracy(acc || 10);
 
-      // Low GPS signal check: ignore fixes over 60m accuracy while running
-      if (acc > 60) {
-        return;
-      }
+      // Every fix clears the "Waiting for GPS" note.
+      lastFixAtRef.current = Date.now();
+      setIsGpsStale(false);
+
+      // A low accuracy fix still draws the line. Only claiming is skipped.
+      const lowAccuracy = typeof acc === 'number' && acc > 60;
 
       // If running, process distance, collectibles, and territory claiming
       if (runState === 'running') {
@@ -299,38 +314,57 @@ export default function ClaimLoops() {
           return currentDrops;
         });
 
-        // Distance calculation with Haversine formula
-        if (justResumedRef.current) {
+        // Distance counts only real moves of 2m to 250m. The drawn line
+        // below does not use this test.
+        const prevFix = justResumedRef.current ? null : lastPositionRef.current;
+        const movedM = prevFix
+          ? haversineDistance(prevFix[0], prevFix[1], latitude, longitude)
+          : 0;
+        const isCountedMove =
+          !justResumedRef.current && !!prevFix && movedM >= 2 && movedM <= 250;
+
+        if (isCountedMove) {
+          setDistance((d) => {
+            const nextD = d + movedM;
+            const nextKm = Math.floor(nextD / 1000);
+            if (nextKm > lastAnnouncedDistanceKmRef.current && nextKm >= 1) {
+              lastAnnouncedDistanceKmRef.current = nextKm;
+              announceMilestone(nextD, formatPace(nextD, duration), claimedCellsThisRunRef.current.size);
+            }
+            return nextD;
+          });
+        }
+
+        if (isCountedMove || justResumedRef.current || !prevFix) {
           lastPositionRef.current = newPos;
           justResumedRef.current = false;
-        } else if (lastPositionRef.current) {
-          const [prevLat, prevLng] = lastPositionRef.current;
-          const distIncrement = haversineDistance(prevLat, prevLng, latitude, longitude);
+        }
 
-          // Discard jumps > 250m and ignore jitter < 2m
-          if (distIncrement >= 2 && distIncrement <= 250) {
-            setDistance((d) => {
-              const nextD = d + distIncrement;
-              const nextKm = Math.floor(nextD / 1000);
-              if (nextKm > lastAnnouncedDistanceKmRef.current && nextKm >= 1) {
-                lastAnnouncedDistanceKmRef.current = nextKm;
-                announceMilestone(nextD, formatPace(nextD, duration), claimedCellsThisRunRef.current.size);
-              }
-              return nextD;
-            });
-            lastPositionRef.current = newPos;
-
-            // Append to path
+        // The drawn line gets every accepted fix, even moves under 2m.
+        const pathPrev = lastPathPointRef.current;
+        if (!pathPrev) {
+          lastPathPointRef.current = newPos;
+          runPathRef.current.push(newPos);
+          setRunPath([...runPathRef.current]);
+        } else {
+          const pathStep = haversineDistance(
+            pathPrev[0],
+            pathPrev[1],
+            latitude,
+            longitude
+          );
+          if (pathStep > 200) {
+            // GPS jump: skip the point and restart the trace from the new place.
+            lastPathPointRef.current = newPos;
+          } else if (pathStep >= 1) {
+            lastPathPointRef.current = newPos;
             runPathRef.current.push(newPos);
             setRunPath([...runPathRef.current]);
           }
-        } else {
-          lastPositionRef.current = newPos;
-          runPathRef.current.push(newPos);
-          setRunPath([...runPathRef.current]);
         }
 
-        // Territory claiming logic
+        // Territory claiming logic (skipped on a low accuracy fix)
+        if (isCountedMove && !lowAccuracy) {
         const currentCellId = latLngToCellId(latitude, longitude);
         const existingCell = cellsMapRef.current.get(currentCellId);
         const now = Date.now();
@@ -416,6 +450,7 @@ export default function ClaimLoops() {
             claimedCellsThisRunRef.current.add(currentCellId);
             setRunCellCount(claimedCellsThisRunRef.current.size);
           }
+        }
         }
       }
     },
@@ -555,6 +590,23 @@ export default function ClaimLoops() {
     return () => clearInterval(interval);
   }, [syncCellsState, addToast, modeConfig.rivalSpeed]);
 
+  // --- Waiting for GPS notice: no fix for over 15s while running ---
+  useEffect(() => {
+    if (runState !== 'running') {
+      setIsGpsStale(false);
+      return undefined;
+    }
+
+    const interval = setInterval(() => {
+      const lastFix = lastFixAtRef.current;
+      if (lastFix && Date.now() - lastFix > 15000) {
+        setIsGpsStale(true);
+      }
+    }, 1000);
+
+    return () => clearInterval(interval);
+  }, [runState]);
+
   // --- Run Timer & Mode Countdown ---
   useEffect(() => {
     let timer;
@@ -622,6 +674,9 @@ export default function ClaimLoops() {
     runPathRef.current = [playerPos];
     setRunPath([playerPos]);
     lastPositionRef.current = playerPos;
+    lastPathPointRef.current = playerPos;
+    lastFixAtRef.current = Date.now();
+    setIsGpsStale(false);
     justResumedRef.current = false;
     setIsFollowUser(true);
 
@@ -846,6 +901,8 @@ export default function ClaimLoops() {
               <HelpCircle className="w-3.5 h-3.5" />
             </button>
 
+            {/* Tick mark for the GPS wait note */}
+
             {/* Active Buff Timer Pill */}
             {activeBuff && (
               <div
@@ -861,6 +918,14 @@ export default function ClaimLoops() {
               </div>
             )}
           </div>
+
+          {/* Waiting for GPS note, shown when fixes stop for over 15s */}
+          {isGpsStale && runState === 'running' && (
+            <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full glass-panel bg-[rgba(14,20,28,0.72)] border border-white/10 text-[11px] font-medium text-muted w-fit">
+              <span className="w-1.5 h-1.5 rounded-full bg-muted/70 animate-pulse" />
+              <span>Waiting for GPS</span>
+            </div>
+          )}
         </div>
 
         {/* Right: Round Glass Action Buttons */}
