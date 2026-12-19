@@ -10,6 +10,8 @@ export default function Sheet({
   duration = 0,
   distance = 0,
   cellCount = 0,
+  modeLabel = 'Free Run',
+  modeRule = '',
   onStart,
   onPause,
   onResume,
@@ -126,18 +128,25 @@ export default function Sheet({
           <div className="px-6 pb-5 pt-1 flex flex-col gap-5">
             {/* Header info */}
             <div>
-              <h2 className="text-lg font-bold text-text tracking-tight">
-                {runState === 'idle'
-                  ? 'Claim your ground'
-                  : runState === 'running'
-                  ? 'Activity in progress'
-                  : runState === 'paused'
-                  ? 'Run paused'
-                  : 'Run complete'}
-              </h2>
+              <div className="flex items-center gap-2">
+                <h2 className="text-lg font-bold text-text tracking-tight">
+                  {runState === 'idle'
+                    ? 'Claim your ground'
+                    : runState === 'running'
+                    ? 'Activity in progress'
+                    : runState === 'paused'
+                    ? 'Run paused'
+                    : 'Run complete'}
+                </h2>
+                {runState === 'idle' && (
+                  <span className="px-2 py-0.5 rounded-full bg-mine/15 border border-mine/25 text-[10px] font-bold text-mine">
+                    {modeLabel}
+                  </span>
+                )}
+              </div>
               <p className="text-xs text-muted">
                 {runState === 'idle'
-                  ? 'Every cell you traverse joins your territory.'
+                  ? modeRule || 'Every cell you traverse joins your territory.'
                   : 'Traverse ~44m cells to claim or steal rival sectors.'}
               </p>
             </div>

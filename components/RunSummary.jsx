@@ -18,6 +18,9 @@ export default function RunSummary({
     cellsClaimed = 0,
     cellsStolen = 0,
     claimedCellIds = [],
+    modeLabel = 'Free Run',
+    score = null,
+    scoreLabel = null,
   } = summary || {};
 
   // Turn claimed cells into connected route lines for the thumbnail.
@@ -90,8 +93,19 @@ export default function RunSummary({
             <Trophy className="w-5 h-5 text-mine" />
           </div>
           <div>
-            <h2 className="text-lg font-bold text-text tracking-tight">Run Complete</h2>
-            <p className="text-xs text-muted">Territory claimed and recorded</p>
+            <div className="flex items-center gap-2">
+              <h2 className="text-lg font-bold text-text tracking-tight">Run Complete</h2>
+              <span className="px-2 py-0.5 rounded-full bg-mine/15 border border-mine/30 text-[10px] font-bold text-mine">
+                {modeLabel}
+              </span>
+            </div>
+            <p className="text-xs text-muted">
+              {modeLabel === 'Raid'
+                ? 'Raid score: cells owned at the end'
+                : modeLabel === 'Sprint'
+                ? 'Sprint score: new cells claimed this run'
+                : 'Territory claimed and recorded'}
+            </p>
           </div>
         </div>
 
@@ -156,10 +170,10 @@ export default function RunSummary({
           <div className="p-3 rounded-2xl bg-white/[0.03] border border-white/5">
             <div className="flex items-center gap-1.5 text-xs text-muted mb-1">
               <Zap className="w-3.5 h-3.5 text-mine" />
-              <span>Cells claimed</span>
+              <span>{scoreLabel || 'Cells claimed'}</span>
             </div>
             <div className="text-2xl font-bold tracking-tight text-mine tabular-nums">
-              {cellsClaimed}
+              {score ?? cellsClaimed}
             </div>
           </div>
 
