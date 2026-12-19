@@ -3,7 +3,7 @@
 import React, { useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Trophy, Zap, Swords, Flame, Check, RotateCcw, Download, Share2 } from 'lucide-react';
-import { formatTime, formatDistance, formatPace, cellIdsToChains } from '@/lib/grid';
+import { formatTime, formatDistance, formatPace } from '@/lib/grid';
 import { generateGpx, downloadGpxFile } from '@/lib/gpx';
 import { generateShareCard } from '@/lib/shareCard';
 
@@ -17,18 +17,16 @@ export default function RunSummary({
     distance = 0,
     cellsClaimed = 0,
     cellsStolen = 0,
-    claimedCellIds = [],
+    path = [],
     modeLabel = 'Free Run',
     score = null,
     scoreLabel = null,
   } = summary || {};
 
-  // Turn claimed cells into connected route lines for the thumbnail.
+  // Draw only the GPS path traced during the run in the thumbnail.
   const miniRoute = useMemo(() => {
-    const { chains, dots } = cellIdsToChains(claimedCellIds || []);
-    if (chains.length === 0 && dots.length === 0) return null;
-
-    const points = [...chains.flat(), ...dots];
+    const points = Array.isArray(path) ? path : [];
+    if (points.length < 2) return null;
 
     const lats = points.map((p) => p[0]);
     const lngs = points.map((p) => p[1]);
@@ -54,10 +52,10 @@ export default function RunSummary({
     return {
       width,
       height,
-      chains: chains.map((chain) => chain.map(project)),
-      dots: dots.map(project),
+      chains: [points.map(project)],
+      dots: [],
     };
-  }, [claimedCellIds]);
+  }, [path]);
 
   const [isExported, setIsExported] = useState(false);
   const [isSharing, setIsSharing] = useState(false);
@@ -156,8 +154,8 @@ export default function RunSummary({
             </svg>
           ) : (
             <div className="text-xs text-muted font-medium z-10 flex flex-col items-center gap-1">
-              <span>No new cells claimed</span>
-              <span className="text-[10px] text-muted/70">Keep moving next time to capture ground</span>
+              <span>No route traced</span>
+              <span className="text-[10px] text-muted/70">Keep moving during a run to trace your route</span>
             </div>
           )}
           <span className="absolute bottom-2 right-3 text-[10px] text-muted/60 font-mono tracking-wider">

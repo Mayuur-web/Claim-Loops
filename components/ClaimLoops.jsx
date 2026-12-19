@@ -760,7 +760,6 @@ export default function ClaimLoops() {
           initialCenter={DEFAULT_CENTER}
           playerPos={playerPos}
           path={runPath}
-          cells={cellsArray}
           collectibles={collectibles}
           isFollowUser={isFollowUser}
           onUserPan={handleUserPan}

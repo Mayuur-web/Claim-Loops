@@ -5,13 +5,11 @@ import {
   MapContainer,
   TileLayer,
   Polyline,
-  CircleMarker,
   Marker,
   useMap,
   useMapEvents,
 } from 'react-leaflet';
 import L from 'leaflet';
-import { buildRouteLines } from '@/lib/grid';
 
 const LINE_DARK = '#0B0F14';
 const LINE_WIDTH = 6;
@@ -120,16 +118,11 @@ export default function MapLayers({
   initialCenter = [37.7749, -122.4194],
   playerPos,
   path = [],
-  cells = [],
   collectibles = [],
   isFollowUser = true,
   onUserPan,
 }) {
   const playerIcon = useMemo(() => createPlayerIcon(), []);
-
-  // Claimed territory is drawn as connected route lines, grouped by current owner.
-  // Cells still hold all area, stats, and leaderboard math in the background.
-  const routeGroups = useMemo(() => buildRouteLines(cells), [cells]);
 
   return (
     <div className="relative w-full h-full select-none">
@@ -155,35 +148,8 @@ export default function MapLayers({
           onUserPan={onUserPan}
         />
 
-        {/* Live GPS path: thick line in player color */}
+        {/* Only the traced GPS path is drawn as a line */}
         {path.length > 1 && <RouteLine positions={path} color={PLAYER_COLOR} />}
-
-        {/* Claimed routes as connected lines, colored by each cell's current owner */}
-        {routeGroups.map((group) => (
-          <React.Fragment key={group.key}>
-            {group.chains.map((chain, idx) => (
-              <RouteLine
-                key={`${group.key}-chain-${idx}`}
-                positions={chain}
-                color={group.color}
-              />
-            ))}
-            {group.dots.map((pos, idx) => (
-              <CircleMarker
-                key={`${group.key}-dot-${idx}`}
-                center={pos}
-                radius={4.5}
-                pathOptions={{
-                  color: LINE_DARK,
-                  weight: 2.5,
-                  fillColor: group.color,
-                  fillOpacity: 1,
-                  interactive: false,
-                }}
-              />
-            ))}
-          </React.Fragment>
-        ))}
 
         {/* Collectible map drops / power-ups */}
         {collectibles.map((item) => (

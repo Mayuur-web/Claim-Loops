@@ -34,7 +34,7 @@ ClaimLoops turns GPS walks and runs into a territory game. Your route is drawn a
 ## Features
 
 - GPS tracking with a desktop walk simulator
-- Route lines for you and each rival, colored by current cell owner
+- One route line that traces your walk or run
 - Territory claims, rival bots, shields, and collectible power-ups
 - Run stats, activity history, leaderboard, audio, haptics, and voice coaching
 - GPX exports and shareable run cards
@@ -42,7 +42,7 @@ ClaimLoops turns GPS walks and runs into a territory game. Your route is drawn a
 
 ## How it works
 
-ClaimLoops maps your location to a grid. As you move during a run, the game records your route and claims cells. Cells are turned into connected line segments to draw your route. Rival bots hold nearby territory and can contest your cells. Runs and territory are stored in your browser.
+ClaimLoops maps your location to a grid. As you move during a run, the game records your route and claims cells. The map draws only your traced GPS path as a line. Rival bots hold nearby territory and can contest your cells, but their cells are not drawn as lines. Runs and territory are stored in your browser.
 
 ## Tech stack
 
