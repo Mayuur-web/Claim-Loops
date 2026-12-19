@@ -14,12 +14,16 @@ import {
   History as HistoryIcon,
   Mic,
   MicOff,
+  HelpCircle,
+  Clock,
+  X,
 } from 'lucide-react';
 import {
   latLngToCellId,
   getNeighborCellIds,
   haversineDistance,
   formatPace,
+  formatTime,
 } from '@/lib/grid';
 import {
   playClaimSound,
@@ -36,6 +40,8 @@ import {
   checkCollectiblesPickup,
 } from '@/lib/collectibles';
 import {
+  loadLastMode,
+  saveLastMode,
   loadSavedCells,
   saveCells,
   saveCellsDebounced,
@@ -58,6 +64,9 @@ import Toasts from './Toasts';
 import Leaderboard from './Leaderboard';
 import RunSummary from './RunSummary';
 import HistoryModal from './HistoryModal';
+import HowToPlay from './HowToPlay';
+import ModePicker from './ModePicker';
+import { MODE_CONFIG } from '@/lib/modes';
 
 // Dynamically import map layers to avoid SSR issues
 const MapLayers = dynamic(() => import('./MapLayers'), { ssr: false });
@@ -74,6 +83,13 @@ const RIVAL_PROFILES = [
   { id: 'blitz', name: 'Blitz', color: '#D81B60' },
   { id: 'mirage', name: 'Mirage', color: '#EC407A' },
 ];
+
+// Read a mode from the link, like /play?mode=sprint. Returns null when absent.
+function readModeFromUrl() {
+  if (typeof window === 'undefined') return null;
+  const requested = new URLSearchParams(window.location.search).get('mode');
+  return requested && MODE_CONFIG[requested] ? requested : null;
+}
 
 export default function ClaimLoops() {
   // --- Game & Run States ---
@@ -100,6 +116,9 @@ export default function ClaimLoops() {
 
   // --- Position tracking refs ---
   const lastPositionRef = useRef(null);
+  const lastPathPointRef = useRef(null);
+  const lastFixAtRef = useRef(0);
+  const [isGpsStale, setIsGpsStale] = useState(false);
   const justResumedRef = useRef(false);
   const hasCenteredOnRealGpsRef = useRef(false);
 
@@ -117,6 +136,22 @@ export default function ClaimLoops() {
   const [isDebugOpen, setIsDebugOpen] = useState(false);
   const [isLegendOpen, setIsLegendOpen] = useState(false);
   const [runSummaryData, setRunSummaryData] = useState(null);
+  const [isHowToOpen, setIsHowToOpen] = useState(false);
+
+  // --- Game mode state (one loop; mode changes timer, rivals, and score) ---
+  // A link like /play?mode=sprint picks the mode before the first paint.
+  const [mode, setMode] = useState(() => {
+    const requested = readModeFromUrl();
+    if (requested) {
+      saveLastMode(requested);
+      return requested;
+    }
+    return loadLastMode();
+  });
+  const modeConfig = MODE_CONFIG[mode] || MODE_CONFIG.free;
+  // With a mode from the link, skip the picker so Start is directly available.
+  const [isModePickerOpen, setIsModePickerOpen] = useState(() => !readModeFromUrl());
+  const [timeLeft, setTimeLeft] = useState(0);
 
   // Audio voice milestone tracking
   const lastAnnouncedDistanceKmRef = useRef(0);
@@ -154,6 +189,13 @@ export default function ClaimLoops() {
   // Keep screen awake while a run is active
   useWakeLock(runState === 'running');
 
+  // Reset the countdown display when idle and the mode changes.
+  useEffect(() => {
+    if (runState === 'idle') {
+      setTimeLeft(Math.round(modeConfig.durationMs / 1000));
+    }
+  }, [mode, runState, modeConfig.durationMs]);
+
   // Sync ref-backed Map to state for rendering & persist smoothly with debounce
   const syncCellsState = useCallback(() => {
     setCellsArray(Array.from(cellsMapRef.current.values()));
@@ -171,14 +213,15 @@ export default function ClaimLoops() {
 
   // Seed 8 rival clusters around a given coordinate
   const seedRivals = useCallback(
-    (centerLat, centerLng) => {
+    (centerLat, centerLng, closeClusters = false) => {
       const now = Date.now();
       const rivalsData = [...RIVAL_PROFILES];
 
       // Place 8 rival initial clusters in a circle around the player
       rivalsData.forEach((rival, i) => {
         const angle = (i / rivalsData.length) * Math.PI * 2 + 0.3;
-        const distMeters = 140 + (i % 3) * 45; // ~140m - 230m away
+        // Raid clusters spawn close to the player; other modes stay farther out.
+        const distMeters = closeClusters ? 55 + (i % 3) * 20 : 140 + (i % 3) * 45;
         const dLat = (distMeters / 111195) * Math.cos(angle);
         const dLng = (distMeters / (111195 * Math.cos((centerLat * Math.PI) / 180))) * Math.sin(angle);
 
@@ -221,7 +264,7 @@ export default function ClaimLoops() {
       cellsMapRef.current = saved;
       setCellsArray(Array.from(saved.values()));
     } else {
-      seedRivals(DEFAULT_CENTER[0], DEFAULT_CENTER[1]);
+      seedRivals(DEFAULT_CENTER[0], DEFAULT_CENTER[1], mode === 'raid');
     }
   }, [seedRivals]);
 
@@ -232,10 +275,12 @@ export default function ClaimLoops() {
       setPlayerPos(newPos);
       setAccuracy(acc || 10);
 
-      // Low GPS signal check: ignore fixes over 60m accuracy while running
-      if (acc > 60) {
-        return;
-      }
+      // Every fix clears the "Waiting for GPS" note.
+      lastFixAtRef.current = Date.now();
+      setIsGpsStale(false);
+
+      // A low accuracy fix still draws the line. Only claiming is skipped.
+      const lowAccuracy = typeof acc === 'number' && acc > 60;
 
       // If running, process distance, collectibles, and territory claiming
       if (runState === 'running') {
@@ -275,38 +320,57 @@ export default function ClaimLoops() {
           return currentDrops;
         });
 
-        // Distance calculation with Haversine formula
-        if (justResumedRef.current) {
+        // Distance counts only real moves of 2m to 250m. The drawn line
+        // below does not use this test.
+        const prevFix = justResumedRef.current ? null : lastPositionRef.current;
+        const movedM = prevFix
+          ? haversineDistance(prevFix[0], prevFix[1], latitude, longitude)
+          : 0;
+        const isCountedMove =
+          !justResumedRef.current && !!prevFix && movedM >= 2 && movedM <= 250;
+
+        if (isCountedMove) {
+          setDistance((d) => {
+            const nextD = d + movedM;
+            const nextKm = Math.floor(nextD / 1000);
+            if (nextKm > lastAnnouncedDistanceKmRef.current && nextKm >= 1) {
+              lastAnnouncedDistanceKmRef.current = nextKm;
+              announceMilestone(nextD, formatPace(nextD, duration), claimedCellsThisRunRef.current.size);
+            }
+            return nextD;
+          });
+        }
+
+        if (isCountedMove || justResumedRef.current || !prevFix) {
           lastPositionRef.current = newPos;
           justResumedRef.current = false;
-        } else if (lastPositionRef.current) {
-          const [prevLat, prevLng] = lastPositionRef.current;
-          const distIncrement = haversineDistance(prevLat, prevLng, latitude, longitude);
+        }
 
-          // Discard jumps > 250m and ignore jitter < 2m
-          if (distIncrement >= 2 && distIncrement <= 250) {
-            setDistance((d) => {
-              const nextD = d + distIncrement;
-              const nextKm = Math.floor(nextD / 1000);
-              if (nextKm > lastAnnouncedDistanceKmRef.current && nextKm >= 1) {
-                lastAnnouncedDistanceKmRef.current = nextKm;
-                announceMilestone(nextD, formatPace(nextD, duration), claimedCellsThisRunRef.current.size);
-              }
-              return nextD;
-            });
-            lastPositionRef.current = newPos;
-
-            // Append to path
+        // The drawn line gets every accepted fix, even moves under 2m.
+        const pathPrev = lastPathPointRef.current;
+        if (!pathPrev) {
+          lastPathPointRef.current = newPos;
+          runPathRef.current.push(newPos);
+          setRunPath([...runPathRef.current]);
+        } else {
+          const pathStep = haversineDistance(
+            pathPrev[0],
+            pathPrev[1],
+            latitude,
+            longitude
+          );
+          if (pathStep > 200) {
+            // GPS jump: skip the point and restart the trace from the new place.
+            lastPathPointRef.current = newPos;
+          } else if (pathStep >= 1) {
+            lastPathPointRef.current = newPos;
             runPathRef.current.push(newPos);
             setRunPath([...runPathRef.current]);
           }
-        } else {
-          lastPositionRef.current = newPos;
-          runPathRef.current.push(newPos);
-          setRunPath([...runPathRef.current]);
         }
 
-        // Territory claiming logic
+        // Territory claiming logic (skipped on a low accuracy fix)
+        if (isCountedMove && !lowAccuracy) {
         const currentCellId = latLngToCellId(latitude, longitude);
         const existingCell = cellsMapRef.current.get(currentCellId);
         const now = Date.now();
@@ -393,6 +457,7 @@ export default function ClaimLoops() {
             setRunCellCount(claimedCellsThisRunRef.current.size);
           }
         }
+        }
       }
     },
     [runState, syncCellsState, addToast, activeBuff, duration]
@@ -413,7 +478,7 @@ export default function ClaimLoops() {
         if (!hasCenteredOnRealGpsRef.current) {
           hasCenteredOnRealGpsRef.current = true;
           // Re-seed rival clusters around the user's real location
-          seedRivals(pos.coords.latitude, pos.coords.longitude);
+          seedRivals(pos.coords.latitude, pos.coords.longitude, mode === 'raid');
         }
         handlePositionUpdate({
           latitude: pos.coords.latitude,
@@ -437,7 +502,7 @@ export default function ClaimLoops() {
     );
 
     return () => navigator.geolocation.clearWatch(watchId);
-  }, [isSimulating, handlePositionUpdate]);
+  }, [isSimulating, handlePositionUpdate, mode, seedRivals]);
 
   // --- Simulation Movement Mode (Stage 6) ---
   // Wandering walk: ~12m every 600ms with a randomly drifting heading
@@ -470,7 +535,8 @@ export default function ClaimLoops() {
   }, [isSimulating, playerPos, handlePositionUpdate]);
 
   // --- Rival Local AI Simulation (Stage 5) ---
-  // Each rival expands by one neighboring cell every 4-8 seconds
+  // Each rival expands by one neighboring cell every 4-8 seconds.
+  // Raid doubles the tick rate, so rivals steal cells twice as fast.
   useEffect(() => {
     const interval = setInterval(() => {
       const now = Date.now();
@@ -525,24 +591,85 @@ export default function ClaimLoops() {
           addToast({ type: 'lost', message: `${randomRival.name} took your cell` });
         }
       }
-    }, Math.floor(Math.random() * 4000) + 4000); // 4-8 seconds
+    }, Math.floor((Math.random() * 4000 + 4000) / modeConfig.rivalSpeed));
 
     return () => clearInterval(interval);
-  }, [syncCellsState, addToast]);
+  }, [syncCellsState, addToast, modeConfig.rivalSpeed]);
 
-  // --- Run Timer ---
+  // --- Waiting for GPS notice: no fix for over 15s while running ---
+  useEffect(() => {
+    if (runState !== 'running') {
+      setIsGpsStale(false);
+      return undefined;
+    }
+
+    const interval = setInterval(() => {
+      const lastFix = lastFixAtRef.current;
+      if (lastFix && Date.now() - lastFix > 15000) {
+        setIsGpsStale(true);
+      }
+    }, 1000);
+
+    return () => clearInterval(interval);
+  }, [runState]);
+
+  // --- Run Timer & Mode Countdown ---
   useEffect(() => {
     let timer;
     if (runState === 'running') {
       timer = setInterval(() => {
         setDuration((prev) => prev + 1);
+        if (modeConfig.durationMs > 0) {
+          setTimeLeft((prev) => Math.max(0, prev - 1));
+        }
       }, 1000);
     }
     return () => clearInterval(timer);
-  }, [runState]);
+  }, [runState, modeConfig.durationMs]);
+
+  // Finish a run and build summary data (shared by all modes)
+  const handleFinishRun = useCallback(() => {
+    playFinishSound();
+    setRunState('finished');
+    let score = runCellCount;
+    if (mode === 'raid') {
+      // Raid score: cells the player still owns when the run ends.
+      score = 0;
+      cellsMapRef.current.forEach((c) => {
+        if (c.owner === 'player') score += 1;
+      });
+    }
+    setRunSummaryData({
+      duration,
+      distance,
+      cellsClaimed: runCellCount,
+      cellsStolen: stolenCount,
+      claimedCellIds: Array.from(claimedCellsThisRunRef.current),
+      path: [...runPathRef.current],
+      mode,
+      modeLabel: modeConfig.label,
+      score,
+      scoreLabel: modeConfig.scoreLabel,
+    });
+  }, [duration, distance, runCellCount, stolenCount, mode, modeConfig]);
+
+  // Timed modes end the run automatically when the countdown hits zero.
+  useEffect(() => {
+    if (runState === 'running' && modeConfig.durationMs > 0 && timeLeft <= 0) {
+      handleFinishRun();
+    }
+  }, [runState, modeConfig.durationMs, timeLeft, handleFinishRun]);
 
   // --- Run Controls ---
+  const handleSelectMode = (modeId) => {
+    if (!MODE_CONFIG[modeId]) return;
+    setMode(modeId);
+    saveLastMode(modeId);
+    setIsModePickerOpen(false);
+  };
   const handleStartRun = () => {
+    setIsModePickerOpen(false);
+    setTimeLeft(Math.round(modeConfig.durationMs / 1000));
     setRunState('running');
     setDuration(0);
     setDistance(0);
@@ -553,6 +680,9 @@ export default function ClaimLoops() {
     runPathRef.current = [playerPos];
     setRunPath([playerPos]);
     lastPositionRef.current = playerPos;
+    lastPathPointRef.current = playerPos;
+    lastFixAtRef.current = Date.now();
+    setIsGpsStale(false);
     justResumedRef.current = false;
     setIsFollowUser(true);
 
@@ -574,6 +704,11 @@ export default function ClaimLoops() {
     claimedCellsThisRunRef.current.add(startCellId);
     setRunCellCount(1);
     addToast({ type: 'claimed', message: 'Cell claimed' });
+
+    // Raid: spawn close rival clusters around the player at run start.
+    if (mode === 'raid') {
+      seedRivals(playerPos[0], playerPos[1], true);
+    }
   };
 
   const handlePauseRun = () => {
@@ -585,19 +720,6 @@ export default function ClaimLoops() {
     setRunState('running');
   };
 
-  const handleFinishRun = () => {
-    playFinishSound();
-    setRunState('finished');
-    setRunSummaryData({
-      duration,
-      distance,
-      cellsClaimed: runCellCount,
-      cellsStolen: stolenCount,
-      claimedCellIds: Array.from(claimedCellsThisRunRef.current),
-      path: [...runPathRef.current],
-    });
-  };
-
   const handleSaveRun = () => {
     if (runSummaryData) {
       const updatedHistory = saveRunToHistory(runSummaryData);
@@ -607,6 +729,7 @@ export default function ClaimLoops() {
     addToast({ type: 'claimed', message: 'Activity recorded to history' });
     setRunSummaryData(null);
     setRunState('idle');
+    setIsModePickerOpen(true);
   };
 
   const handleDeleteRun = useCallback((runId) => {
@@ -643,6 +766,7 @@ export default function ClaimLoops() {
     runPathRef.current = [];
     setRunPath([]);
     claimedCellsThisRunRef.current = new Set();
+    setIsModePickerOpen(true);
   };
 
   // Re-enable camera follow mode
@@ -697,7 +821,6 @@ export default function ClaimLoops() {
           initialCenter={DEFAULT_CENTER}
           playerPos={playerPos}
           path={runPath}
-          cells={cellsArray}
           collectibles={collectibles}
           isFollowUser={isFollowUser}
           onUserPan={handleUserPan}
@@ -742,6 +865,50 @@ export default function ClaimLoops() {
               )}
             </div>
 
+            {/* Mode chip (opens mode picker before a run) */}
+            {runState === 'idle' ? (
+              <button
+                onClick={() => setIsModePickerOpen(true)}
+                className="flex items-center gap-1.5 px-2.5 py-1 rounded-full glass-panel bg-[rgba(14,20,28,0.72)] border border-white/10 text-[11px] font-semibold text-mine"
+                title="Change mode"
+                aria-label={`Game mode: ${modeConfig.label}. Change mode`}
+              >
+                {modeConfig.label}
+              </button>
+            ) : (
+              <span className="px-2.5 py-1 rounded-full glass-panel bg-[rgba(14,20,28,0.72)] border border-white/10 text-[11px] font-semibold text-muted">
+                {modeConfig.label}
+              </span>
+            )}
+
+            {/* Time left pill for timed modes */}
+            {modeConfig.durationMs > 0 && (
+              <div
+                className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full glass-panel border text-xs font-mono font-bold tabular-nums ${
+                  timeLeft <= 60 && runState === 'running'
+                    ? 'border-rival/50 text-rival'
+                    : 'border-white/10 text-text'
+                }`}
+                title="Time left"
+                aria-label="Time left"
+              >
+                <Clock className="w-3 h-3" />
+                <span>{formatTime(timeLeft)}</span>
+              </div>
+            )}
+
+            {/* How to play help button */}
+            <button
+              onClick={() => setIsHowToOpen(true)}
+              className="w-7 h-7 rounded-full glass-panel bg-[rgba(14,20,28,0.72)] border border-white/10 flex items-center justify-center text-muted hover:text-text active:scale-95 transition-all"
+              title="How to play"
+              aria-label="How to play"
+            >
+              <HelpCircle className="w-3.5 h-3.5" />
+            </button>
+
+            {/* Tick mark for the GPS wait note */}
+
             {/* Active Buff Timer Pill */}
             {activeBuff && (
               <div
@@ -757,6 +924,14 @@ export default function ClaimLoops() {
               </div>
             )}
           </div>
+
+          {/* Waiting for GPS note, shown when fixes stop for over 15s */}
+          {isGpsStale && runState === 'running' && (
+            <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full glass-panel bg-[rgba(14,20,28,0.72)] border border-white/10 text-[11px] font-medium text-muted w-fit">
+              <span className="w-1.5 h-1.5 rounded-full bg-muted/70 animate-pulse" />
+              <span>Waiting for GPS</span>
+            </div>
+          )}
         </div>
 
         {/* Right: Round Glass Action Buttons */}
@@ -890,7 +1065,7 @@ export default function ClaimLoops() {
 
           {/* Reset Rivals */}
           <button
-            onClick={() => seedRivals(playerPos[0], playerPos[1])}
+            onClick={() => seedRivals(playerPos[0], playerPos[1], mode === 'raid')}
             className="w-full py-2 rounded-xl bg-white/5 hover:bg-white/10 text-xs text-muted hover:text-text font-medium transition-colors"
           >
             Re-cluster rivals nearby
@@ -901,7 +1076,7 @@ export default function ClaimLoops() {
             onClick={() => {
               clearSavedCells();
               cellsMapRef.current.clear();
-              seedRivals(playerPos[0], playerPos[1]);
+              seedRivals(playerPos[0], playerPos[1], mode === 'raid');
               setRunHistory([]);
               localStorage.removeItem('claimloops_history_v1');
               addToast({ type: 'claimed', message: 'Storage cleared' });
@@ -990,12 +1165,45 @@ export default function ClaimLoops() {
         />
       )}
 
+      {/* MODE PICKER (shown before a run starts) */}
+      <ModePicker
+        isOpen={isModePickerOpen && runState === 'idle'}
+        mode={mode}
+        onSelect={handleSelectMode}
+        onClose={() => setIsModePickerOpen(false)}
+      />
+
+      {/* HOW TO PLAY SHEET */}
+      {isHowToOpen && (
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/75 backdrop-blur-md">
+          <div className="absolute inset-0" onClick={() => setIsHowToOpen(false)} />
+          <div className="relative z-10 w-full max-w-md max-h-[85vh] overflow-y-auto rounded-t-[28px] sm:rounded-[28px] glass-panel bg-[rgba(14,20,28,0.95)] border border-white/10 p-5 shadow-2xl">
+            <div className="flex items-start justify-between gap-3 mb-4">
+              <div>
+                <h2 className="text-lg font-bold text-text tracking-tight">How to play</h2>
+                <p className="text-xs text-muted mt-0.5">Five steps to claim your first cells.</p>
+              </div>
+              <button
+                onClick={() => setIsHowToOpen(false)}
+                className="w-8 h-8 shrink-0 rounded-full bg-white/5 hover:bg-white/10 flex items-center justify-center text-muted hover:text-text"
+                aria-label="Close how to play"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <HowToPlay />
+          </div>
+        </div>
+      )}
+
       {/* BOTTOM CONTROL SHEET */}
       <Sheet
         runState={runState}
         duration={duration}
         distance={distance}
         cellCount={runCellCount}
+        modeLabel={modeConfig.label}
+        modeRule={modeConfig.rule}
         onStart={handleStartRun}
         onPause={handlePauseRun}
         onResume={handleResumeRun}

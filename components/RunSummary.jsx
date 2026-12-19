@@ -3,7 +3,7 @@
 import React, { useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Trophy, Zap, Swords, Flame, Check, RotateCcw, Download, Share2 } from 'lucide-react';
-import { formatTime, formatDistance, formatPace, cellIdsToChains } from '@/lib/grid';
+import { formatTime, formatDistance, formatPace } from '@/lib/grid';
 import { generateGpx, downloadGpxFile } from '@/lib/gpx';
 import { generateShareCard } from '@/lib/shareCard';
 
@@ -17,15 +17,16 @@ export default function RunSummary({
     distance = 0,
     cellsClaimed = 0,
     cellsStolen = 0,
-    claimedCellIds = [],
+    path = [],
+    modeLabel = 'Free Run',
+    score = null,
+    scoreLabel = null,
   } = summary || {};
 
-  // Turn claimed cells into connected route lines for the thumbnail.
+  // Draw only the GPS path traced during the run in the thumbnail.
   const miniRoute = useMemo(() => {
-    const { chains, dots } = cellIdsToChains(claimedCellIds || []);
-    if (chains.length === 0 && dots.length === 0) return null;
-
-    const points = [...chains.flat(), ...dots];
+    const points = Array.isArray(path) ? path : [];
+    if (points.length < 2) return null;
 
     const lats = points.map((p) => p[0]);
     const lngs = points.map((p) => p[1]);
@@ -51,10 +52,10 @@ export default function RunSummary({
     return {
       width,
       height,
-      chains: chains.map((chain) => chain.map(project)),
-      dots: dots.map(project),
+      chains: [points.map(project)],
+      dots: [],
     };
-  }, [claimedCellIds]);
+  }, [path]);
 
   const [isExported, setIsExported] = useState(false);
   const [isSharing, setIsSharing] = useState(false);
@@ -90,8 +91,19 @@ export default function RunSummary({
             <Trophy className="w-5 h-5 text-mine" />
           </div>
           <div>
-            <h2 className="text-lg font-bold text-text tracking-tight">Run Complete</h2>
-            <p className="text-xs text-muted">Territory claimed and recorded</p>
+            <div className="flex items-center gap-2">
+              <h2 className="text-lg font-bold text-text tracking-tight">Run Complete</h2>
+              <span className="px-2 py-0.5 rounded-full bg-mine/15 border border-mine/30 text-[10px] font-bold text-mine">
+                {modeLabel}
+              </span>
+            </div>
+            <p className="text-xs text-muted">
+              {modeLabel === 'Raid'
+                ? 'Raid score: cells owned at the end'
+                : modeLabel === 'Sprint'
+                ? 'Sprint score: new cells claimed this run'
+                : 'Territory claimed and recorded'}
+            </p>
           </div>
         </div>
 
@@ -142,8 +154,8 @@ export default function RunSummary({
             </svg>
           ) : (
             <div className="text-xs text-muted font-medium z-10 flex flex-col items-center gap-1">
-              <span>No new cells claimed</span>
-              <span className="text-[10px] text-muted/70">Keep moving next time to capture ground</span>
+              <span>No route traced</span>
+              <span className="text-[10px] text-muted/70">Keep moving during a run to trace your route</span>
             </div>
           )}
           <span className="absolute bottom-2 right-3 text-[10px] text-muted/60 font-mono tracking-wider">
@@ -156,10 +168,10 @@ export default function RunSummary({
           <div className="p-3 rounded-2xl bg-white/[0.03] border border-white/5">
             <div className="flex items-center gap-1.5 text-xs text-muted mb-1">
               <Zap className="w-3.5 h-3.5 text-mine" />
-              <span>Cells claimed</span>
+              <span>{scoreLabel || 'Cells claimed'}</span>
             </div>
             <div className="text-2xl font-bold tracking-tight text-mine tabular-nums">
-              {cellsClaimed}
+              {score ?? cellsClaimed}
             </div>
           </div>
 

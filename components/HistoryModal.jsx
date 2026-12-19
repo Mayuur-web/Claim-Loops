@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { formatTime, formatDistance, formatPace } from '@/lib/grid';
 import { generateGpx, downloadGpxFile } from '@/lib/gpx';
+import { MODE_CONFIG } from '@/lib/modes';
 
 export default function HistoryModal({
   isOpen,
@@ -144,6 +145,10 @@ export default function HistoryModal({
                       hour: 'numeric',
                       minute: '2-digit',
                     });
+                    const runModeLabel =
+                      run.modeLabel ||
+                      (run.mode && MODE_CONFIG[run.mode]?.label) ||
+                      'Free Run';
 
                     return (
                       <div
@@ -151,12 +156,15 @@ export default function HistoryModal({
                         className="p-4 rounded-2xl bg-[rgba(255,255,255,0.03)] hover:bg-[rgba(255,255,255,0.05)] border border-white/5 flex flex-col gap-3 transition-colors"
                       >
                         <div className="flex items-center justify-between">
-                          <div>
+                          <div className="flex items-center gap-2 flex-wrap">
                             <span className="text-xs font-semibold text-text">
                               {formattedDate}
                             </span>
-                            <span className="text-[11px] text-muted ml-2">
+                            <span className="text-[11px] text-muted">
                               {formattedClock}
+                            </span>
+                            <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-mine/15 border border-mine/25 text-mine font-semibold">
+                              {runModeLabel}
                             </span>
                           </div>
 
