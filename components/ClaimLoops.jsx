@@ -84,6 +84,13 @@ const RIVAL_PROFILES = [
   { id: 'mirage', name: 'Mirage', color: '#EC407A' },
 ];
 
+// Read a mode from the link, like /play?mode=sprint. Returns null when absent.
+function readModeFromUrl() {
+  if (typeof window === 'undefined') return null;
+  const requested = new URLSearchParams(window.location.search).get('mode');
+  return requested && MODE_CONFIG[requested] ? requested : null;
+}
+
 export default function ClaimLoops() {
   // --- Game & Run States ---
   const [runState, setRunState] = useState('idle'); // 'idle' | 'running' | 'paused' | 'finished'
@@ -134,17 +141,16 @@ export default function ClaimLoops() {
   // --- Game mode state (one loop; mode changes timer, rivals, and score) ---
   // A link like /play?mode=sprint picks the mode before the first paint.
   const [mode, setMode] = useState(() => {
-    if (typeof window !== 'undefined') {
-      const requested = new URLSearchParams(window.location.search).get('mode');
-      if (requested && MODE_CONFIG[requested]) {
-        saveLastMode(requested);
-        return requested;
-      }
+    const requested = readModeFromUrl();
+    if (requested) {
+      saveLastMode(requested);
+      return requested;
     }
     return loadLastMode();
   });
   const modeConfig = MODE_CONFIG[mode] || MODE_CONFIG.free;
-  const [isModePickerOpen, setIsModePickerOpen] = useState(true);
+  // With a mode from the link, skip the picker so Start is directly available.
+  const [isModePickerOpen, setIsModePickerOpen] = useState(() => !readModeFromUrl());
   const [timeLeft, setTimeLeft] = useState(0);
 
   // Audio voice milestone tracking
