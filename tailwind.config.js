@@ -29,6 +29,7 @@ module.exports = {
         glowMine: "0 0 24px -2px rgba(182, 255, 59, 0.45)",
         glowRival: "0 0 24px -2px rgba(255, 77, 141, 0.45)",
         glowPath: "0 0 20px -2px rgba(61, 225, 255, 0.55)",
+        glowSoft: "0 0 40px -6px rgba(182, 255, 59, 0.35)",
       },
     },
   },
